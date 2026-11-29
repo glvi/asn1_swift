@@ -248,14 +248,34 @@ public struct Tag: Equatable, Hashable, Sendable, CustomStringConvertible {
     let number: TagNumber
 
     /**
+     `true` if the ASN.1 tag class is `UNIVERSAL`
+     */
+    public var isUniversal: Bool { cls == .UNIVERSAL }
+
+    /**
+     `true` if the ASN.1 tag class is `APPLICATION`
+     */
+    public var isApplication: Bool { cls == .APPLICATION }
+
+    /**
+     `true` if the ASN.1 tag class is `CONTEXT_SPECIFIC`
+     */
+    public var isContextSpecific: Bool { cls == .CONTEXT_SPECIFIC }
+
+    /**
+     `true` if the ASN.1 tag class is `PRIVATE`
+     */
+    public var isPrivate: Bool { cls == .PRIVATE }
+
+    /**
      `true` if the ASN.1 encoding is primitive; `false` otherwise
      */
-    var isPrimitive: Bool { pc == .PRIMITIVE }
+    public var isPrimitive: Bool { pc == .PRIMITIVE }
 
     /**
      `true` if the ASN.1 encoding is constructed; `false` otherwise
      */
-    var isConstructed: Bool { pc == .CONSTRUCTED }
+    public var isConstructed: Bool { pc == .CONSTRUCTED }
 
     /**
      A text representation of the ASN.1 tag.
