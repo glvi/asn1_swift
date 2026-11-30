@@ -79,8 +79,11 @@ public enum DER {
         public func readLength<T>() throws -> T
         where T: FixedWidthInteger & UnsignedInteger {
             return try self.withTransaction {
-                let len: LengthForm = try self.readLengthForm()
-                return try len.convert(to: T.self)
+                let lengthForm: LengthForm = try self.readLengthForm()
+                guard case .definite(let definiteLengthForm) = lengthForm else {
+                    throw ConversionError.indefinite_length
+                }
+                return try definiteLengthForm.convert(to: T.self)
             }
         }
 
@@ -118,7 +121,7 @@ public enum DER {
                         actual: tag)
                 }
                 let len = try self.readLengthForm()
-                guard case .definiteShort(let len) = len, len == 1 else {
+                guard case .definite(.short(let len)) = len, len == 1 else {
                     throw DecodingError.length_value_illegal
                 }
                 let val = try self.readOctet()

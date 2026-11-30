@@ -166,7 +166,7 @@ public enum BER {
             return try self.withTransaction { () throws in
                 let firstOctet = try readOctet()
                 if firstOctet < 0b1000_0000 {
-                    return .definiteShort(firstOctet)
+                    return .definite(.short(firstOctet))
                 } else if firstOctet == 0b1000_0000 {
                     return .indefinite
                 } else if firstOctet == 0b1111_1111 {
@@ -178,7 +178,7 @@ public enum BER {
                     for _ in 1...numLenOcts {
                         longForm.append(try readOctet())
                     }
-                    return .definiteLong(longForm)
+                    return .definite(.long(longForm))
                 }
             }
         }
@@ -212,7 +212,7 @@ public enum BER {
                         actual: tag)
                 }
                 let len = try self.readLengthForm()
-                guard case .definiteShort(let len) = len, len == 1 else {
+                guard case .definite(.short(let len)) = len, len == 1 else {
                     throw DecodingError.length_value_illegal
                 }
                 let val = try self.readOctet()
@@ -253,7 +253,10 @@ public enum BER {
                         actual: tag)
                 }
                 let lengthForm = try self.readLengthForm()
-                let len = try lengthForm.convert(to: UInt.self)
+                guard case .definite(let definiteLengthForm) = lengthForm else {
+                    throw ConversionError.indefinite_length
+                }
+                let len = try definiteLengthForm.convert(to: UInt.self)
                 guard 0 < len else {
                     throw DecodingError.length_value_illegal
                 }

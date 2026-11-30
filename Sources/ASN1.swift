@@ -335,6 +335,82 @@ public struct Tag: Equatable, Hashable, Sendable, CustomStringConvertible {
     }
 }
 
+/// An enumeration representing ASN.1 definite length forms.
+///
+/// Definite length forms come in two variants:
+/// - short form that can cover values in the range `0...127`, and
+/// - long form that can cover arbitrary values.
+public enum DefiniteLengthForm: Equatable, Hashable, Sendable, CustomStringConvertible {
+
+    /**
+     ASN.1 definite length in short form
+     */
+    case short(Octet)
+
+    /**
+     ASN.1 definite length in long form
+     */
+    case long(Octets)
+
+    /**
+     A textual representation of an ASN.1 length value
+     */
+    public var description: String {
+        switch self {
+        case .short(let n): return "\(n)"
+        case .long(let ns): return "\(ns)"
+        }
+    }
+
+    /**
+     Initialises an ASN.1 definite length from an unsigned integer
+
+     - Parameter value: an unsigned integer
+     */
+    public init(uint value: some FixedWidthInteger & UnsignedInteger) {
+        switch value {
+        case 0...127:
+            self = .short(Octet(truncatingIfNeeded: value))
+        default:
+            let octets = withUnsafeBytes(of: value.bigEndian) { bytes in
+                Octets(bytes)
+            }
+            self = .long(octets)
+        }
+    }
+
+    /**
+     Converts an ASN.1 definite length form to a fixed-width unsigned
+     integer type.
+
+     - For short form, it directly converts the numeric value if the
+       target type has sufficient bit width (at least 8 bits).
+     - For long form. it constructs the integer value, ensuring the
+       result fits within the target type's bit width.
+
+     - Parameter type: The target integer type to convert to.
+     - Returns: The converted value as the target integer type
+     - Throws: ``ASN1/ConversionError/length_out_of_bounds``
+       if the length exceeds the bit width of the target integer
+       type.
+     */
+    public func convert<T>(to type: T.Type) throws -> T
+    where T: FixedWidthInteger & UnsignedInteger {
+        switch self {
+        case .short(let len):
+            guard 8 <= T.bitWidth else {
+                throw ConversionError.length_out_of_bounds
+            }
+            return T(len)
+        case .long(let octets):
+            guard octets.count * 8 <= T.bitWidth else {
+                throw ConversionError.length_out_of_bounds
+            }
+            return octets.reduce(T.zero) { ($0 << 8) | T($1) }
+        }
+    }
+}
+
 /// An enumeration representing ASN.1 length encoding formats.
 ///
 /// The length field in ASN.1 can be encoded in three ways:
@@ -374,11 +450,7 @@ public enum LengthForm:
     /**
      ASN.1 definite length
      */
-    case definiteShort(Octet)
-    /**
-     ASN.1 definite length
-     */
-    case definiteLong(Octets)
+    case definite(DefiniteLengthForm)
     /**
      ASN.1 indefinite length
      */
@@ -389,66 +461,8 @@ public enum LengthForm:
      */
     public var description: String {
         switch self {
+        case .definite(let d): return "\(d)"
         case .indefinite: return "indefinite"
-        case .definiteShort(let n): return "\(n)"
-        case .definiteLong(let ns): return "\(ns)"
-        }
-    }
-
-    /**
-     Initialises an ASN.1 length from an unsigned integer
-
-     - Parameter value: an unsigned integer
-     */
-    public init<S>(uint value: S) where S: FixedWidthInteger & UnsignedInteger {
-        switch value {
-        case 0...127:
-            self = .definiteShort(Octet(truncatingIfNeeded: value))
-        default:
-            let octets = withUnsafeBytes(of: value.bigEndian) { bytes in
-                Octets(bytes)
-            }
-            self = .definiteLong(octets)
-        }
-    }
-
-    /**
-     Converts the ASN.1 length to a fixed-width unsigned integer
-     type.
-
-     - For definite short form, it directly converts the numeric
-       value if the target type has sufficient bit width (at least
-       8 bits).
-     - For definite long form. it constructs the integer value,
-       ensuring the result fits within the target type's bit
-       width.
-     - For indefinite form, it raises an error/
-
-     - Parameter type: The target integer type to convert to.
-     - Returns: The converted value as the target integer type
-     - Throws: ``ASN1/ConversionError/indefinite_length``
-       if the length is indefinite.
-     - Throws: ``ASN1/ConversionError/length_out_of_bounds``
-       if the length exceeds the bit width of the target integer
-       type.
-     */
-    public func convert<T>(to type: T.Type) throws -> T
-    where T: FixedWidthInteger & UnsignedInteger {
-        switch self {
-        case .indefinite:
-            throw ConversionError.indefinite_length
-        case .definiteShort(let len):
-            guard 8 <= T.bitWidth else {
-                throw ConversionError.length_out_of_bounds
-            }
-            return T(len)
-        case .definiteLong(let octets):
-            guard octets.count * 8 <= T.bitWidth else {
-                throw ConversionError.length_out_of_bounds
-            }
-            return octets.reduce(T.zero) { acc, octet in
-                (acc << 8) | T(octet)
-            }
         }
     }
 }  // enum LengthForm
