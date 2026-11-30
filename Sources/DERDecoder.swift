@@ -80,7 +80,7 @@ public enum DER {
         where T: FixedWidthInteger & UnsignedInteger {
             return try self.withTransaction {
                 let len: LengthForm = try self.readLengthForm()
-                return try len.to(T.self)
+                return try len.convert(to: T.self)
             }
         }
 
@@ -121,7 +121,7 @@ public enum DER {
                 guard case .definiteShort(let len) = len, len == 1 else {
                     throw DecodingError.length_value_illegal
                 }
-                let val = try self.readUInt8()
+                let val = try self.readOctet()
                 return switch val {
                 case 0b00000000:
                     false

@@ -21,8 +21,8 @@
 
 import Foundation
 
-/// Specifies the position of an individual bit in a larger collection of
-/// bits.
+/// Specifies the position of an individual bit in a larger collection
+/// of bits.
 ///
 /// Introduced to avoid misunderstandings between native numbering of
 /// bits (0...7), and ASN.1 numbering of bits (1...8).
@@ -42,12 +42,18 @@ public enum BitPosition {
 
 /// A single octet.
 ///
-/// This typealias is an alias for ``UInt8`` and represents a single byte
-/// value in ASN.1 encodings.
+/// This typealias is an alias for ``UInt8`` and represents a single
+/// byte  value in ASN.1 encodings.
 public typealias Octet = UInt8
 
 extension Octet {
 
+    /**
+     Tests whether the  bit at the specified position is set.
+
+     - Parameter position: The position of the bit to test.
+     - Returns: `true` if the specified bit is set; otherwise `false`.
+     */
     @inlinable
     public func isBitSet(at position: BitPosition) -> Bool {
         switch position {
@@ -83,7 +89,7 @@ public typealias OctetsSlice = Octets.SubSequence
 
 /// Tag numbers of ASN.1 universal types as per ITU-T Rec. X.680
 /// (02/2021) 8.4
-public let universalTags: [UInt64: String] = [
+public let universalTags: [Int: String] = [
     1: "BOOLEAN",
     2: "INTEGER",
     3: "BIT-STRING",
@@ -172,7 +178,7 @@ public enum TagNumber: Sendable, Equatable, Hashable {
     /**
      Represents a long form tag number in the range `31...∞`.
      */
-    case long([Octet])
+    case long(Octets)
 
     /**
      Initialises an ASN.1 tag number from a numerical value
@@ -185,7 +191,7 @@ public enum TagNumber: Sendable, Equatable, Hashable {
         } else {
             precondition(30 < from)
             var from = from
-            var longFormLE = [Octet]()
+            var longFormLE = Octets()
             while from > 0 {
                 longFormLE.append(Octet(truncatingIfNeeded: from & 0b01111111))
                 from >>= 7
@@ -193,7 +199,7 @@ public enum TagNumber: Sendable, Equatable, Hashable {
             let longFormBE = Array(longFormLE.reversed())
             assert(longFormBE.count > 0)
             assert(longFormBE[0] != 0)
-            self = .long(longFormBE)
+            self = .long(Octets(longFormBE))
         }
     }
 
@@ -297,8 +303,8 @@ public struct Tag: Equatable, Hashable, Sendable, CustomStringConvertible {
         let typeString = {
             guard
                 case .UNIVERSAL = self.cls,
-                let tagNum = try? self.number.to(UInt64.self),
-                let str = universalTags[tagNum]
+                let tagNum = try? self.number.to(UInt.self),
+                let str = universalTags[Int(tagNum)]
             else {
                 return "\(self.cls) \(self.number)"
             }
@@ -372,7 +378,7 @@ public enum LengthForm:
     /**
      ASN.1 definite length
      */
-    case definiteLong([Octet])
+    case definiteLong(Octets)
     /**
      ASN.1 indefinite length
      */
@@ -394,35 +400,15 @@ public enum LengthForm:
 
      - Parameter value: an unsigned integer
      */
-    public init(uint value: some UnsignedInteger) {
+    public init<S>(uint value: S) where S: FixedWidthInteger & UnsignedInteger {
         switch value {
         case 0...127:
-            self = .definiteShort(Self.toOctet(value))
+            self = .definiteShort(Octet(truncatingIfNeeded: value))
         default:
-            self = .definiteLong(Self.longForm(uint: value))
-        }
-    }
-
-    private static func toOctet(
-        _ value: any UnsignedInteger
-    ) -> Octet {
-        Octet(truncatingIfNeeded: value)
-    }
-
-    private static func longForm<T>(
-        uint value: T
-    ) -> [Octet] where T: UnsignedInteger {
-        precondition(value != T.zero)
-        return longForm([], value).reversed()
-    }
-
-    private static func longForm<T>(
-        _ acc: [Octet], _ val: T
-    ) -> [Octet] where T: UnsignedInteger {
-        if val == T.zero {
-            acc
-        } else {
-            longForm(acc + [toOctet(val)], val >> 8)
+            let octets = withUnsafeBytes(of: value.bigEndian) { bytes in
+                Octets(bytes)
+            }
+            self = .definiteLong(octets)
         }
     }
 
@@ -446,7 +432,7 @@ public enum LengthForm:
        if the length exceeds the bit width of the target integer
        type.
      */
-    public func to<T>(_ type: T.Type) throws -> T
+    public func convert<T>(to type: T.Type) throws -> T
     where T: FixedWidthInteger & UnsignedInteger {
         switch self {
         case .indefinite:

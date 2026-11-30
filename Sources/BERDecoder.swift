@@ -31,11 +31,13 @@ public enum BER {
 
      - Note: On nomenclature:
 
-       Functions that are named `peekXYZ` do not change the
-       read position, whereas functions that are named `readXYZ`
-       do update the read position. Functions thar named
-       `expectXYZ` verify that a tag encoding `XYZ` is present at
-       the current read position.
+       - Functions that are named `peekXYZ` do not change the read
+         position.
+       - Functions that are named `readXYZ` do update
+         the read position.
+       - Functions that are named `expectXYZ` verify that a tag
+         encoding `XYZ` is present at the current read position, and if
+         so, read the encoded value that follows.
      */
     public class Decoder: DecoderBase {
 
@@ -111,15 +113,15 @@ public enum BER {
          */
         public func readTagNumber() throws -> TagNumber {
             return try self.withTransaction {
-                let firstOctet = try readUInt8()
+                let firstOctet = try readOctet()
                 let shortTagNumber: UInt8 = firstOctet & 0b0001_1111
                 if shortTagNumber < 0b0001_1111 {
                     return .short(shortTagNumber)
                 } else {
-                    var longTagNumber: [UInt8] = []
-                    var nextOctet: UInt8
+                    var longTagNumber: Octets = []
+                    var nextOctet: Octet
                     repeat {
-                        nextOctet = try readUInt8()
+                        nextOctet = try readOctet()
                         longTagNumber.append(nextOctet & 0b0111_1111)
                     } while nextOctet.isMSBSet
                     return .long(longTagNumber)
@@ -162,7 +164,7 @@ public enum BER {
          */
         public func readLengthForm() throws -> LengthForm {
             return try self.withTransaction { () throws in
-                let firstOctet = try readUInt8()
+                let firstOctet = try readOctet()
                 if firstOctet < 0b1000_0000 {
                     return .definiteShort(firstOctet)
                 } else if firstOctet == 0b1000_0000 {
@@ -171,10 +173,10 @@ public enum BER {
                     // in acc. with X.690 8.1.3.5 c)
                     throw DecodingError.length_value_illegal
                 } else {
-                    var longForm: [UInt8] = []
+                    var longForm: Octets = []
                     let numLenOcts = firstOctet & 0b0111_1111
                     for _ in 1...numLenOcts {
-                        longForm.append(try readUInt8())
+                        longForm.append(try readOctet())
                     }
                     return .definiteLong(longForm)
                 }
@@ -213,7 +215,7 @@ public enum BER {
                 guard case .definiteShort(let len) = len, len == 1 else {
                     throw DecodingError.length_value_illegal
                 }
-                let val = try self.readUInt8()
+                let val = try self.readOctet()
                 return val != 0
             }
         }
@@ -251,7 +253,7 @@ public enum BER {
                         actual: tag)
                 }
                 let lengthForm = try self.readLengthForm()
-                let len = try lengthForm.to(UInt.self)
+                let len = try lengthForm.convert(to: UInt.self)
                 guard 0 < len else {
                     throw DecodingError.length_value_illegal
                 }
