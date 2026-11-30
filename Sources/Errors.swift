@@ -109,10 +109,10 @@ public enum DecodingError: Swift.Error {
      Error raised during decoding when encountering an unexpected
      tag.
      */
-    case unexpected_tag(expected: ASN1.Tag, actual: ASN1.Tag)
+    case unexpected_tag(expected: Tag, actual: Tag)
     /**
      Error raised during decoding when encountering an unexpected
      tag class.
      */
-    case unexpected_tag_class(expected: ASN1.TagClass, actual: ASN1.TagClass)
+    case unexpected_tag_class(expected: TagClass, actual: TagClass)
 }

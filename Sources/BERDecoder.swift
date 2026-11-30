@@ -315,6 +315,6 @@ public enum BER {
             }
         }
 
-    }  // end of ASN1.BER.Decoder
+    }  // end of BER.Decoder
 
-}  // end of ASN1.BER
+}  // end of BER

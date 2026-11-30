@@ -151,7 +151,7 @@ public enum DER {
             return try self.withTransaction {
                 let tag = try self.readTag()
                 guard tag == Self.TAG_INTEGER else {
-                    throw ASN1.DecodingError.unexpected_tag(
+                    throw DecodingError.unexpected_tag(
                         expected: Self.TAG_INTEGER, actual: tag)
                 }
                 let len: UInt = try self.readLength()
@@ -250,7 +250,7 @@ public enum DER {
             return try self.withTransaction {
                 let tag = try self.readTag()
                 guard tag == TAG_ENUMERATED else {
-                    throw ASN1.DecodingError.unexpected_tag(
+                    throw DecodingError.unexpected_tag(
                         expected: TAG_ENUMERATED, actual: tag)
                 }
                 let len: UInt = try self.readLength()
@@ -259,6 +259,6 @@ public enum DER {
             }
         }
 
-    }  // end of ASN1.DER.Decoder
+    }  // end of DER.Decoder
 
 }  // end of ASN.1DER
