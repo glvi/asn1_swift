@@ -82,7 +82,7 @@ struct ASN1Tests {
             let decoder = ASN1.BER.Decoder(data: data)
             let len = try decoder.readLengthForm()
             #expect(decoder.cursor == data.endIndex)
-            #expect(len == .definiteShort(num))
+            #expect(len == .definite(.short(num)))
         }
 
         @Test(.tags(.happyPath))
@@ -94,7 +94,7 @@ struct ASN1Tests {
             let decoder = ASN1.BER.Decoder(data: data)
             let len = try decoder.readLengthForm()
             #expect(decoder.cursor == data.endIndex)
-            #expect(len == .definiteLong([d2,d1,d0]))
+            #expect(len == .definite(.long([d2,d1,d0])))
         }
 
         @Test(.tags(.happyPath))
@@ -113,7 +113,7 @@ struct ASN1Tests {
             let decoder = ASN1.BER.Decoder(data: data)
             let len = try decoder.readLengthForm()
             #expect(decoder.cursor == data.endIndex)
-            #expect(len == .definiteLong([d9, d8, d7, d6, d5, d4, d3, d2, d1, d0]))
+            #expect(len == .definite(.long([d9, d8, d7, d6, d5, d4, d3, d2, d1, d0])))
         }
 
         @Test(.tags(.happyPath))
