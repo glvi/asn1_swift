@@ -243,9 +243,22 @@ public enum TagNumber: Sendable, Equatable, Hashable {
 /// protocol definition, uniquely determine the ASN.1 data type.
 public struct Tag: Equatable, Hashable, Sendable, CustomStringConvertible {
 
-    let cls: TagClass
-    let pc: TagKind
-    let number: TagNumber
+    public let cls: TagClass
+    public let pc: TagKind
+    public let number: TagNumber
+
+    init(cls: TagClass, pc: TagKind, number: TagNumber) {
+        self.cls = cls
+        self.pc = pc
+        self.number = number
+    }
+
+    init(predefined tagNumber: Octet) {
+        self.init(
+            cls: .UNIVERSAL,
+            pc: .PRIMITIVE,
+            number: .short(tagNumber))
+    }
 
     /**
      `true` if the ASN.1 tag class is `UNIVERSAL`
@@ -285,26 +298,13 @@ public struct Tag: Equatable, Hashable, Sendable, CustomStringConvertible {
             guard
                 case .UNIVERSAL = self.cls,
                 let tagNum = try? self.number.to(UInt64.self),
-                let str = ASN1.universalTags[tagNum]
+                let str = universalTags[tagNum]
             else {
                 return "\(self.cls) \(self.number)"
             }
             return str
         }
         return "\(typeString()) \(self.pc)"
-    }
-
-    init(cls: ASN1.TagClass, pc: ASN1.TagKind, number: ASN1.TagNumber) {
-        self.cls = cls
-        self.pc = pc
-        self.number = number
-    }
-
-    init(predefined tagNumber: Octet) {
-        self.init(
-            cls: .UNIVERSAL,
-            pc: .PRIMITIVE,
-            number: .short(tagNumber))
     }
 
     /// Imparts an equality relation on ASN.1 tags.
