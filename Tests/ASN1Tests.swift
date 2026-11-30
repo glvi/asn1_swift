@@ -34,7 +34,7 @@ struct ASN1Tests {
         @Test(.tags(.happyPath), arguments: 0...7)
         func shortTags(_ bits876: ASN1.Octet) throws {
             let num = ASN1.Octet.random(in: 0...31)
-            let octet = bits876 << 5 | num
+            let octet = (bits876 << 5) | num
             let data = Data([octet])
             let decoder = ASN1.BER.Decoder(data: data)
             let tag = try decoder.readTag()
