@@ -163,16 +163,17 @@ public enum BER {
            when the byte buffer is empty
          */
         public func readLengthForm() throws -> LengthForm {
-            return try self.withTransaction { () throws in
+            try self.withTransaction { () throws in
                 let firstOctet = try readOctet()
-                if firstOctet < 0b1000_0000 {
+                switch firstOctet {
+                case 0...0b0111_1111:
                     return .definite(.short(firstOctet))
-                } else if firstOctet == 0b1000_0000 {
+                case 0b1000_0000:
                     return .indefinite
-                } else if firstOctet == 0b1111_1111 {
+                case 0b1111_1111:
                     // in acc. with X.690 8.1.3.5 c)
                     throw DecodingError.length_value_illegal
-                } else {
+                default:
                     var longForm: Octets = []
                     let numLenOcts = firstOctet & 0b0111_1111
                     for _ in 1...numLenOcts {

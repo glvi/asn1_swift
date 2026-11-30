@@ -451,6 +451,7 @@ public enum LengthForm:
      ASN.1 definite length
      */
     case definite(DefiniteLengthForm)
+
     /**
      ASN.1 indefinite length
      */
