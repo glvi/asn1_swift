@@ -183,8 +183,8 @@ public enum DER {
                         expected: TAG_BITSTRING,
                         actual: tag)
                 }
-                let len: UInt64 = try self.readLength()
-                return try self.readBitString(count: len)
+                let len: UInt = try self.readLength()
+                return try self.readBitString(count: PInt(len))
             }
         }
 
@@ -230,7 +230,7 @@ public enum DER {
                         expected: TAG_REAL, actual: tag)
                 }
                 let len: UInt = try self.readLength()
-                return R(try self.readReal(count: len))
+                return R(try self.readReal(count: PInt(len)))
             }
         }
 

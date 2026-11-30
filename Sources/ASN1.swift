@@ -467,3 +467,86 @@ public enum LengthForm:
         }
     }
 }  // enum LengthForm
+
+/// Represents positive integers in the range `1...`.
+public protocol PositiveInteger {
+    static var min: Self { get }
+    static var max: Self { get }
+}
+
+/**
+ Represents positive integers in the form `1 + base` where `base` is
+ some unsigned integer.
+ */
+fileprivate protocol PositiveIntegerImpl: PositiveInteger {
+    associatedtype Base: UnsignedInteger
+    var base: Base { get }
+}
+
+extension FixedWidthInteger {
+
+    fileprivate init(impl pint: any PositiveIntegerImpl)  {
+        self.init(pint.base)
+        self += 1
+    }
+
+    public init?(_ pint: any PositiveInteger)  {
+        guard let pint = pint as? any PositiveIntegerImpl else { return nil }
+        self.init(impl: pint)
+    }
+
+}
+
+/// Represents positive integers in the range `1...256`
+public struct PInt8: PositiveInteger, Sendable {
+
+    public typealias Base = UInt8
+
+    fileprivate var base: Base
+
+    public static let min = Self(base: 0)
+
+    public static let max = Self(base: Base.max)
+
+}
+
+extension PInt8: ExpressibleByIntegerLiteral {
+
+    public typealias IntegerLiteralType = Int
+
+    public init(integerLiteral value: IntegerLiteralType) {
+        self.base = Base(value - 1)
+    }
+
+}
+
+/// Represents positive integers in the range `1...(1+UInt.max)`
+public struct PInt: PositiveInteger, Sendable {
+
+    public typealias Base = UInt
+
+    fileprivate var base: Base
+
+    public static let min = Self(base: 0)
+
+    public static let max = Self(base: Base.max)
+
+    fileprivate init(base value: Base) {
+        self.base = value
+    }
+
+    public init(_ value: Base) {
+        self.init(base: value - 1)
+    }
+
+}
+
+extension PInt: ExpressibleByIntegerLiteral {
+
+    public typealias IntegerLiteralType = Int
+
+    public init(integerLiteral value: IntegerLiteralType) {
+        self.base = Base(value - 1)
+    }
+
+}

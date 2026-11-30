@@ -212,14 +212,11 @@ public class DecoderBase {
 
      - Parameter count: Number of octets that make up the integer
      */
-    public func readVarInt(count: UInt) throws -> VarInt {
-        guard 0 < count else {
-            throw InvalidArgument.positive_count_required
-        }
-        return try self.withTransaction {
+    public func readVarInt(count: some PositiveInteger) throws -> VarInt {
+        try self.withTransaction {
             try VarInt(
                 head: self.readOctet(),
-                tail: self.readOctets(count: count - 1))
+                tail: self.readOctets(count: UInt(count)! - 1))
         }
     }
 
@@ -558,17 +555,12 @@ public class DecoderBase {
      - Returns: an octet, and a sequence of octets
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
        when the byte buffer does not contain enough octets
-     - Throws: ``ASN1/InvalidArgument/positive_count_required``
-       when the `count` argument is not positive
      */
     public func readNonEmptyOctets(
-        count n: any UnsignedInteger
+        count n: any PositiveInteger
     ) throws -> (UInt8, Data) {
-        guard 0 < n else {
-            throw InvalidArgument.positive_count_required
-        }
         return try self.withTransaction {
-            return try (readOctet(), readOctets(count: UInt(n) - 1))
+            return try (readOctet(), readOctets(count: UInt(n)! - 1))
         }
     }
 

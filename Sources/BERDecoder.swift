@@ -271,14 +271,12 @@ public enum BER {
 
          - Parameter count: number of octets (> 0) to decode
          - Returns: a pair of an octet string, and the number of
-           unused bits in the last octet
+           unused bits in the last octet.
          - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
            when the byte buffer is empty
-         - Throws: ``ASN1/DecodingError/positive_count_required``
-           when the count is not positive
          */
         public func readBitString(
-            count n: any UnsignedInteger
+            count n: any PositiveInteger
         ) throws -> (UInt8, Data) {
             try self.readNonEmptyOctets(count: n)
         }
@@ -291,8 +289,6 @@ public enum BER {
          - Returns: a floating-point value
          - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
            when the byte buffer is empty
-         - Throws: ``ASN1/DecodingError/positive_count_required``
-           when the count is not positive
          - Throws: ``ASN1/ImplementationConstraint/iso_6093_nr3_required``
            when the encoded value is not marked as being in
            ISO 6093 NR3 form
@@ -303,7 +299,7 @@ public enum BER {
            of a floating-point value
          */
         public func readReal(
-            count n: any UnsignedInteger
+            count n: any PositiveInteger
         ) throws -> Double {
             return try self.withTransaction { () throws in
                 let (head, tail) = try self.readNonEmptyOctets(count: n)

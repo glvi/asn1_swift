@@ -69,11 +69,6 @@ public enum InvalidArgument: Swift.Error {
      its byte buffer
      */
     case cursor_out_of_bounds
-    /**
-     Error raised when a `count` argument was negative or zero
-     when a positive value was expected.
-     */
-    case positive_count_required
 }
 
 /// Errors that can occur during decoding of ASN.1 values from a
