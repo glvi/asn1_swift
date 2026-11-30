@@ -65,6 +65,11 @@ public enum ImplementationConstraint: Swift.Error {
 /// Errors that are raised when an argument is found to be invalid
 public enum InvalidArgument: Swift.Error {
     /**
+     Error raised when a cursor is specified outside of the bounds of
+     its byte buffer
+     */
+    case cursor_out_of_bounds
+    /**
      Error raised when a `count` argument was negative or zero
      when a positive value was expected.
      */

@@ -23,23 +23,10 @@ import Foundation
 
 /**
  Base class for ASN.1 decoders responsible for maintaining the current
- read position within the byte buffer, and for retrieving octets and
+ read position within a byte buffer, and for retrieving octets and
  sequences of octets from the byte buffer.
  */
 public class DecoderBase {
-
-    private static func clamp(
-        _ value: Data.Index,
-        to: Range<Data.Index>
-    ) -> Data.Index {
-        if value < to.lowerBound {
-            to.lowerBound
-        } else if value > to.upperBound {
-            to.upperBound
-        } else {
-            value
-        }
-    }
 
     /**
      The byte buffer to decode from
@@ -58,7 +45,7 @@ public class DecoderBase {
     private var _savedCursors: [Data.Index] = []
 
     /**
-     The current read position within its byte buffer `data`
+     The current read position within the byte buffer
      */
     public var cursor: Data.Index { _cursor }
 
@@ -85,17 +72,23 @@ public class DecoderBase {
      - Parameters:
        - data: a byte buffer in memory holding an encoded ASN.1 value
        - cursor: The read position in the byte buffer
+     - Throws: ``ASN1/InvalidArgument/cursor_out_of_bounds`` when the
+       cursor argument is out of bounds of the data argument.
      */
     public init(
         data: Data,
         cursor: Data.Index
-    ) {
+    ) throws {
+        guard data.indices.contains(cursor) else {
+            throw InvalidArgument.cursor_out_of_bounds
+        }
         self._data = data
-        self._cursor = Self.clamp(cursor, to: _data.indices)
+        self._cursor = cursor
     }
 
     /**
-     Initialises the decoder with the specified byte buffer
+     Initialises the decoder with the specified byte buffer, and the
+     read position at the start of the byte buffer.
 
      - Parameter data: a byte buffer in memory holding an encoded ASN.1 value
      */
@@ -145,6 +138,7 @@ public class DecoderBase {
      commits to the transaction, and returns the result of the
      closure.
 
+     - Parameter closure: a closure
      - Returns: what the closure returns
      - Throws: what the closure throws
      */
@@ -154,6 +148,36 @@ public class DecoderBase {
         do {
             beginTransaction()
             let result = try closure()
+            commitTransaction()
+            return result
+        } catch {
+            rollbackTransaction()
+            throw error
+        }
+    }
+
+    /**
+     Executes a closure in a transaction bracket.
+
+     Begins a new transaction and invokes the closure. If the
+     closure throws, rolls back the transaction; otherwise,
+     commits to the transaction, and returns the result of the
+     closure.
+
+     Asynchronous variant of `withTransaction` for asynchronous
+     closures.
+
+     - Parameter closure: a closure
+     - Returns: what the closure returns
+     - Throws: what the closure throws
+     */
+    @available(macOS, introduced: 15.0)
+    public func withTransaction<R>(
+        _ closure: () async throws -> R
+    ) async rethrows -> R {
+        do {
+            beginTransaction()
+            let result = try await closure()
             commitTransaction()
             return result
         } catch {
@@ -175,9 +199,10 @@ public class DecoderBase {
     public func advance(
         by count: any UnsignedInteger = UInt(1)
     ) {
-        _cursor = Self.clamp(
-            _cursor + Int(count),
-            to: _data.indices)
+        _cursor = _data.index(
+            _cursor,
+            offsetBy: Int(count),
+            limitedBy: _data.endIndex) ?? _data.endIndex
     }
 
     /**
@@ -192,9 +217,9 @@ public class DecoderBase {
             throw InvalidArgument.positive_count_required
         }
         return try self.withTransaction {
-            let head = try self.readUInt8()
-            let tail = try self.readOctets(count: count - 1)
-            return VarInt(head: head, tail: tail[...])
+            try VarInt(
+                head: self.readOctet(),
+                tail: self.readOctets(count: count - 1))
         }
     }
 
@@ -220,7 +245,7 @@ public class DecoderBase {
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
        when the byte buffer is empty
      */
-    public func readUInt8() throws -> UInt8 {
+    public func readOctet() throws -> UInt8 {
         let octet = try peekOctet()
         advance()
         return octet
@@ -249,7 +274,7 @@ public class DecoderBase {
      */
     @inlinable
     public func readInt8() throws -> Int8 {
-        Int8(bitPattern: try self.readUInt8())
+        Int8(bitPattern: try self.readOctet())
     }
 
     /**
@@ -270,8 +295,8 @@ public class DecoderBase {
     }
 
     /**
-     Returns the unsigned 16-bit integer at the current read
-     position, and advances the current read position by 2.
+     Returns the unsigned 16-bit integer at the current read position,
+     and if successful, advances the current read position by 2.
 
      - Returns: an unsigned 16-bit integer
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
@@ -296,8 +321,8 @@ public class DecoderBase {
     }
 
     /**
-     Returns the signed 16-bit integer at the current read
-     position, and advances the current read position by 2.
+     Returns the signed 16-bit integer at the current read position,
+     and if successful, advances the current read position by 2.
 
      - Returns: a signed 16-bit integer
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
@@ -325,8 +350,8 @@ public class DecoderBase {
     }
 
     /**
-     Returns the unsigned 32-bit integer at the current read
-     position, and advances the current read position by 4.
+     Returns the unsigned 32-bit integer at the current read position,
+     and if successful, advances the current read position by 4.
 
      - Returns: an unsigned 32-bit integer
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
@@ -351,8 +376,8 @@ public class DecoderBase {
     }
 
     /**
-     Returns the signed 32-bit integer at the current read
-     position, and advances the current read position by 4.
+     Returns the signed 32-bit integer at the current read position,
+     and if successful, advances the current read position by 4.
 
      - Returns: a signed 32-bit integer
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
@@ -380,8 +405,8 @@ public class DecoderBase {
     }
 
     /**
-     Returns the unsigned 64-bit integer at the current read
-     position, and advances the current read position by 8.
+     Returns the unsigned 64-bit integer at the current read position,
+     and if successful, advances the current read position by 8.
 
      - Returns: an unsigned 64-bit integer
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
@@ -406,8 +431,8 @@ public class DecoderBase {
     }
 
     /**
-     Returns the signed 64-bit integer at the current read
-     position, and advances the current read position by 8.
+     Returns the signed 64-bit integer at the current read position,
+     and if successful, advances the current read position by 8.
 
      - Returns: a signed 64-bit integer
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
@@ -437,7 +462,8 @@ public class DecoderBase {
 
     /**
      Returns the unsigned 128-bit integer at the current read
-     position, and advances the current read position by 16.
+     position, and if successful, advances the current read position
+     by 16.
 
      - Returns: an unsigned 128-bit integer
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
@@ -464,8 +490,8 @@ public class DecoderBase {
     }
 
     /**
-     Returns the signed 128-bit integer at the current read
-     position, and advances the current read position by 16.
+     Returns the signed 128-bit integer at the current read position,
+     and if successful, advances the current read position by 16.
 
      - Returns: a signed 128-bit integer
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
@@ -499,18 +525,16 @@ public class DecoderBase {
         count n: any UnsignedInteger
     ) throws -> Data {
         guard 0 < n else { return self.emptyOctets() }
-        guard UInt(n) <= self.countRemaining else {
+        guard let last = _data.index(_cursor, offsetBy: Int(n), limitedBy: _data.endIndex) else {
             throw DecodingError.unexpected_end_of_data
         }
-        let first = self._cursor
-        let last = first + Int(n)
-        return self._data[first..<last]
+        return self._data[_cursor..<last]
     }
 
     /**
-     Returns a sequence of a given number of octets from the
-     current read position, and advances the read position by the
-     same number.
+     Returns a sequence of a given number of octets from the current
+     read position, and if successful, advances the read position by
+     the same number.
 
      - Parameter n: Number of octets to read in total
      - Returns: a sequence of octets
@@ -544,9 +568,7 @@ public class DecoderBase {
             throw InvalidArgument.positive_count_required
         }
         return try self.withTransaction {
-            let head = try readUInt8()
-            let tail = try readOctets(count: UInt(n) - 1)
-            return (head, tail)
+            return try (readOctet(), readOctets(count: UInt(n) - 1))
         }
     }
 
@@ -557,6 +579,9 @@ public class DecoderBase {
 
      - Parameter n: Number of bytes to read. Must not exceed the
        byte width of `R`.
+     - Returns: an unsigned integer of type `R`
+     - Throws: ``ASN1/ConversionError/integer_out_of_bounds``
+       if `n` exceeds the number of bytes in `R`.
      */
     public func readUnsigned<R, T>(
         count n: T
@@ -572,7 +597,7 @@ public class DecoderBase {
             var result = R.zero
             for _ in 1...n {
                 result <<= 8
-                result |= R(try self.readUInt8())
+                result |= R(try self.readOctet())
             }
             return result
         }
