@@ -192,9 +192,7 @@ public struct VarInt: Sendable, ExpressibleByIntegerLiteral, Equatable, Hashable
        into an ASN.1 variable-length signed integer.
      */
     public init<S>(_ source: S) where S: FixedWidthInteger & SignedInteger {
-        let octets = withUnsafePointer(to: source.bigEndian) { ptr in
-            UnsafeRawBufferPointer(start: ptr, count: ptr.pointee.bitWidth >> 3)
-        }
+        let octets: Data = withUnsafeBytes(of: source.bigEndian) { Data($0) }
         self.init(head: octets.first!, tail: octets.dropFirst())
     }
 
@@ -213,9 +211,7 @@ public struct VarInt: Sendable, ExpressibleByIntegerLiteral, Equatable, Hashable
        into an ASN.1 variable-length signed integer.
      */
     public init<S>(_ source: S) where S: FixedWidthInteger & UnsignedInteger {
-        let octets = withUnsafePointer(to: source.bigEndian) { ptr in
-            Octets(UnsafeRawBufferPointer(start: ptr, count: ptr.pointee.bitWidth >> 3))
-        }
+        let octets: Data = withUnsafeBytes(of: source.bigEndian) { Data($0) }
         self.init(head: 0, tail: octets)
     }
 
@@ -235,18 +231,16 @@ public struct VarInt: Sendable, ExpressibleByIntegerLiteral, Equatable, Hashable
         guard self.bitWidth <= R.bitWidth else {
             throw ConversionError.integer_out_of_bounds
         }
-        precondition(R.bitWidth.quotientAndRemainder(dividingBy: 8).remainder == 0)
-        precondition(self.bitWidth.quotientAndRemainder(dividingBy: 8).remainder == 0)
-        let q = (R.bitWidth - self.bitWidth).quotientAndRemainder(dividingBy: 8).quotient
-        let padding =
+        let padding = (R.bitWidth - self.bitWidth) >> 3
+        let pfx =
             if _head.isMSBSet {
-                ContiguousArray(repeating: Octet(0xff), count: q)
+                ContiguousArray(repeating: Octet(0xff), count: padding)
             } else {
-                ContiguousArray(repeating: Octet(0x00), count: q)
+                ContiguousArray(repeating: Octet(0x00), count: padding)
             }
-        let padded = padding + [_head] + _tail
-        return padded.withUnsafeBytes { ptr in
-            ptr.load(as: R.self).bigEndian
+        let padded = pfx + [_head] + _tail
+        return padded.withUnsafeBytes { bytes in
+            bytes.load(as: R.self).bigEndian
         }
     }
 
@@ -254,7 +248,13 @@ public struct VarInt: Sendable, ExpressibleByIntegerLiteral, Equatable, Hashable
 
 extension FixedWidthInteger {
 
-    public init?(_ source: ASN1.VarInt) where Self: SignedInteger {
+    /**
+     Initializes a fixed-width signed integer value from a `VarInt`
+     source.
+
+     - Parameter source: a value of ASN.1 variable-length signed integer type
+     */
+    public init?(_ source: VarInt) where Self: SignedInteger {
         let byteWidth = Self.bitWidth >> 3
         if source.tail.count < byteWidth {
             let head = Int8(bitPattern: source.head)
@@ -264,7 +264,13 @@ extension FixedWidthInteger {
         }
     }
 
-    public init?(_ source: ASN1.VarInt) where Self: UnsignedInteger {
+    /**
+     Initializes a fixed-width unsigned integer value from a `VarInt`
+     source.
+
+     - Parameter source: a value of ASN.1 variable-length signed integer type
+     */
+    public init?(_ source: VarInt) where Self: UnsignedInteger {
         let byteWidth = Self.bitWidth >> 3
         if source.tail.count < byteWidth && source.head <= 0x7f
             || source.tail.count == byteWidth && source.head == 0x00
@@ -278,7 +284,7 @@ extension FixedWidthInteger {
 }
 
 extension Int8 {
-    public init?(_ source: ASN1.VarInt) {
+    public init?(_ source: VarInt) {
         switch source.tail.count {
         case 0:
             self.init(bitPattern: source.head)
