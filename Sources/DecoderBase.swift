@@ -23,8 +23,8 @@ import Foundation
 
 /**
  Base class for ASN.1 decoders responsible for maintaining the current
- read position within a byte buffer, and for retrieving octets and
- sequences of octets from the byte buffer.
+ read position within a byte buffer, and for retrieving octets,
+ sequences of octets, and variable-length integers  from the byte buffer.
  */
 public class DecoderBase {
 
@@ -125,9 +125,16 @@ public class DecoderBase {
      making the current read position final.
      */
     public func commitTransaction() {
-        if !_savedCursors.isEmpty {
+        if isTransactionAvailable {
             _savedCursors.removeLast()
         }
+    }
+
+    /**
+
+     */
+    public var isTransactionAvailable: Bool {
+        !_savedCursors.isEmpty
     }
 
     /**
@@ -193,12 +200,18 @@ public class DecoderBase {
      that is the current read position will never exceed the upper
      bound of the index range.
 
+     If the `count` is `0`, the function simply returns without touching the read position.
+
      - Parameter count: Number of octets to advance the current
        read position by; default: 1.
      */
     public func advance(
         by count: any UnsignedInteger = UInt(1)
-    ) {
+    ) throws {
+        guard 0 < count else { return }
+        guard self.isTransactionAvailable else {
+            throw DecodingError.no_transaction
+        }
         _cursor = _data.index(
             _cursor,
             offsetBy: Int(count),
@@ -206,26 +219,11 @@ public class DecoderBase {
     }
 
     /**
-     Returns the variable-length signed integer encoded in `count`
-     octets with MSB first (big endian) at the current read
-     position.
-
-     - Parameter count: Number of octets that make up the integer
-     */
-    public func readVarInt(count: some PositiveInteger) throws -> VarInt {
-        try self.withTransaction {
-            try VarInt(
-                head: self.readOctet(),
-                tail: self.readOctets(count: UInt(count)! - 1))
-        }
-    }
-
-    /**
      Returns the octet at the current read position.
 
      - Returns: an octet
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer is empty
+       when the byte buffer has been exhausted
      */
     public func peekOctet() throws -> Octet {
         guard isDataAvailable else {
@@ -235,268 +233,17 @@ public class DecoderBase {
     }
 
     /**
-     Returns the unsigned 8-bit integer at the current read
-     position, and advances the current read position by 1.
+     Returns the octet at the current read position, and advances the current read position
+     by 1.
 
      - Returns: an unsigned 8-bit integer
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer is empty
+       when the byte buffer has been exhausted
      */
     public func readOctet() throws -> UInt8 {
         let octet = try peekOctet()
-        advance()
+        try advance()
         return octet
-    }
-
-    /**
-     Returns the signed 8-bit integer at the current read
-     position.
-
-     - Returns: a signed 8-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer is empty
-     */
-    @inlinable
-    public func peekInt8() throws -> Int8 {
-        Int8(bitPattern: try self.peekOctet())
-    }
-
-    /**
-     Returns the signed 8-bit integer at the current read
-     position, and advances the current read position by one 1.
-
-     - Returns: an octet
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer is empty
-     */
-    @inlinable
-    public func readInt8() throws -> Int8 {
-        Int8(bitPattern: try self.readOctet())
-    }
-
-    /**
-     Returns the unsigned 16-bit integer at the current read
-     position.
-
-     - Returns: an unsigned 16-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer does not hold at least two bytes
-     */
-    public func peekUInt16() throws -> UInt16 {
-        guard 2 <= self.countRemaining else {
-            throw DecodingError.unexpected_end_of_data
-        }
-        return self._data[self._cursor...].withUnsafeBytes { ptr in
-            ptr.loadUnaligned(as: UInt16.self).bigEndian
-        }
-    }
-
-    /**
-     Returns the unsigned 16-bit integer at the current read position,
-     and if successful, advances the current read position by 2.
-
-     - Returns: an unsigned 16-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer is empty
-     */
-    public func readUInt16() throws -> UInt16 {
-        let octet = try peekUInt16()
-        advance(by: UInt(2))
-        return octet
-    }
-
-    /**
-     Returns the signed 16-bit integer at the current read
-     position.
-
-     - Returns: a signed 16-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer does not hold at least two bytes
-     */
-    public func peekInt16() throws -> Int16 {
-        Int16(bitPattern: try self.peekUInt16())
-    }
-
-    /**
-     Returns the signed 16-bit integer at the current read position,
-     and if successful, advances the current read position by 2.
-
-     - Returns: a signed 16-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer is empty
-     */
-    public func readInt16() throws -> Int16 {
-        Int16(bitPattern: try self.readUInt16())
-    }
-
-    /**
-     Returns the unsigned 32-bit integer at the current read
-     position.
-
-     - Returns: an unsigned 32-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer does not hold at least four bytes
-     */
-    public func peekUInt32() throws -> UInt32 {
-        guard 4 <= self.countRemaining else {
-            throw DecodingError.unexpected_end_of_data
-        }
-        return self._data[self._cursor...].withUnsafeBytes { ptr in
-            ptr.loadUnaligned(as: UInt32.self).bigEndian
-        }
-    }
-
-    /**
-     Returns the unsigned 32-bit integer at the current read position,
-     and if successful, advances the current read position by 4.
-
-     - Returns: an unsigned 32-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer is empty
-     */
-    public func readUInt32() throws -> UInt32 {
-        let octet = try peekUInt32()
-        advance(by: UInt(4))
-        return octet
-    }
-
-    /**
-     Returns the signed 32-bit integer at the current read
-     position.
-
-     - Returns: a signed 32-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer does not hold at least four bytes
-     */
-    public func peekInt32() throws -> Int32 {
-        Int32(bitPattern: try self.peekUInt32())
-    }
-
-    /**
-     Returns the signed 32-bit integer at the current read position,
-     and if successful, advances the current read position by 4.
-
-     - Returns: a signed 32-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer is empty
-     */
-    public func readInt32() throws -> Int32 {
-        Int32(bitPattern: try self.readUInt32())
-    }
-
-    /**
-     Returns the unsigned 64-bit integer at the current read
-     position.
-
-     - Returns: an unsigned 64-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer does not hold at least eight bytes
-     */
-    public func peekUInt64() throws -> UInt64 {
-        guard 8 <= self.countRemaining else {
-            throw DecodingError.unexpected_end_of_data
-        }
-        return self._data[self._cursor...].withUnsafeBytes { ptr in
-            ptr.loadUnaligned(as: UInt64.self).bigEndian
-        }
-    }
-
-    /**
-     Returns the unsigned 64-bit integer at the current read position,
-     and if successful, advances the current read position by 8.
-
-     - Returns: an unsigned 64-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer is empty
-     */
-    public func readUInt64() throws -> UInt64 {
-        let octet = try peekUInt64()
-        advance(by: UInt(8))
-        return octet
-    }
-
-    /**
-     Returns the signed 64-bit integer at the current read
-     position.
-
-     - Returns: a signed 64-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer does not hold at least eight bytes
-     */
-    public func peekInt64() throws -> Int64 {
-        Int64(bitPattern: try self.peekUInt64())
-    }
-
-    /**
-     Returns the signed 64-bit integer at the current read position,
-     and if successful, advances the current read position by 8.
-
-     - Returns: a signed 64-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer is empty
-     */
-    public func readInt64() throws -> Int64 {
-        Int64(bitPattern: try self.readUInt64())
-    }
-
-    /**
-     Returns the unsigned 128-bit integer at the current read
-     position.
-
-     - Returns: an unsigned 128-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer does not hold at least sixteen bytes
-     */
-    @available(macOS, introduced: 15.0)
-    public func peekUInt128() throws -> UInt128 {
-        guard 16 <= self.countRemaining else {
-            throw DecodingError.unexpected_end_of_data
-        }
-        return self._data[self._cursor...].withUnsafeBytes { ptr in
-            ptr.loadUnaligned(as: UInt128.self).bigEndian
-        }
-    }
-
-    /**
-     Returns the unsigned 128-bit integer at the current read
-     position, and if successful, advances the current read position
-     by 16.
-
-     - Returns: an unsigned 128-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer is empty
-     */
-    @available(macOS, introduced: 15.0)
-    public func readUInt128() throws -> UInt128 {
-        let octet = try peekUInt128()
-        advance(by: UInt(16))
-        return octet
-    }
-
-    /**
-     Returns the signed 128-bit integer at the current read
-     position.
-
-     - Returns: a signed 128-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer does not hold at least sixteen bytes
-     */
-    @available(macOS, introduced: 15.0)
-    public func peekInt128() throws -> Int128 {
-        Int128(bitPattern: try self.peekUInt128())
-    }
-
-    /**
-     Returns the signed 128-bit integer at the current read position,
-     and if successful, advances the current read position by 16.
-
-     - Returns: a signed 128-bit integer
-     - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-       when the byte buffer is empty
-     */
-    @available(macOS, introduced: 15.0)
-    public func readInt128() throws -> Int128 {
-        Int128(bitPattern: try self.readUInt128())
     }
 
     /**
@@ -504,6 +251,10 @@ public class DecoderBase {
      position.
 
      - Returns: an empty sequence of octets
+
+     - Important: This is different from simply returning `Data()`. The return value
+       represents a view into the decoder's byte buffer. And this view just happens to be
+       empty.
      */
     public func emptyOctets() -> Data {
         return _data[_cursor..<_cursor]
@@ -512,6 +263,10 @@ public class DecoderBase {
     /**
      Returns a sequence of a given number of octets from the
      current read position.
+
+     When the count `n` is `0`, returns the empty sequence of octets at the current read
+     position, and does not change the read position. Requesting to peek at `0` octets
+     will never throw an exception.
 
      - Parameter n: Number of octets to read in total
      - Returns: a sequence of octets
@@ -522,7 +277,12 @@ public class DecoderBase {
         count n: any UnsignedInteger
     ) throws -> Data {
         guard 0 < n else { return self.emptyOctets() }
-        guard let last = _data.index(_cursor, offsetBy: Int(n), limitedBy: _data.endIndex) else {
+        guard
+            let last = _data.index(
+                _cursor,
+                offsetBy: Int(n),
+                limitedBy: _data.endIndex)
+        else {
             throw DecodingError.unexpected_end_of_data
         }
         return self._data[_cursor..<last]
@@ -533,6 +293,12 @@ public class DecoderBase {
      read position, and if successful, advances the read position by
      the same number.
 
+     When the count `n` is `0`, returns the empty sequence of octets at the current read
+     position, and does not change the read position. Requesting to peek at `0` octets
+     will not advance the read position, and never throw an exception.
+
+     When the function throws an exception, the read position will remain unchanged.
+
      - Parameter n: Number of octets to read in total
      - Returns: a sequence of octets
      - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
@@ -542,7 +308,7 @@ public class DecoderBase {
         count n: any UnsignedInteger
     ) throws -> Data {
         let octets = try self.peekOctets(count: n)
-        self.advance(by: n)
+        try self.advance(by: n)
         return octets
     }
 
@@ -557,42 +323,23 @@ public class DecoderBase {
        when the byte buffer does not contain enough octets
      */
     public func readNonEmptyOctets(
-        count n: any PositiveInteger
+        count n: PInt
     ) throws -> (UInt8, Data) {
-        return try self.withTransaction {
-            return try (readOctet(), readOctets(count: UInt(n)! - 1))
-        }
+        let octets = try readOctets(count: UInt(n)!)
+        return (octets.first!, octets.dropFirst())
     }
 
     /**
-     Reads a sequence of `n` octets from the current read
-     position, and converts it into a fixed-width unsigned
-     integer of type `R`.
+     Returns the variable-length signed integer encoded in `count`
+     octets with MSB first (big endian) at the current read
+     position.
 
-     - Parameter n: Number of bytes to read. Must not exceed the
-       byte width of `R`.
-     - Returns: an unsigned integer of type `R`
-     - Throws: ``ASN1/ConversionError/integer_out_of_bounds``
-       if `n` exceeds the number of bytes in `R`.
+     - Parameter count: Number of octets that make up the integer
      */
-    public func readUnsigned<R, T>(
-        count n: T
-    ) throws -> R
-    where
-        R: FixedWidthInteger & UnsignedInteger,
-        T: UnsignedInteger, T.Stride: SignedInteger
-    {
-        guard 8 * n <= R.bitWidth else {
-            throw ConversionError.integer_out_of_bounds
-        }
-        return try self.withTransaction {
-            var result = R.zero
-            for _ in 1...n {
-                result <<= 8
-                result |= R(try self.readOctet())
-            }
-            return result
-        }
+    public func readVarInt(
+        count: PInt
+    ) throws -> VarInt {
+        VarInt(pair: try self.readNonEmptyOctets(count: count))
     }
 
-}
+} // class DecoderBase

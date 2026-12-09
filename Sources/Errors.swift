@@ -69,6 +69,10 @@ public enum InvalidArgument: Swift.Error {
      its byte buffer
      */
     case cursor_out_of_bounds
+    /**
+     Error raised when accessing a non-existent bit position
+     */
+    case bitstring_position_out_of_bounds
 }
 
 /// Errors that can occur during decoding of ASN.1 values from a
@@ -80,6 +84,11 @@ public enum DecodingError: Swift.Error {
      */
     case boolean_value_illegal(UInt8)
     /**
+     Error raised during decoding of an ASN.1 value that is required to be constructed,
+     but isn't.
+     */
+    case constructed_encoding_required
+    /**
      Error raised during decoding of an ASN.1 LENGTH in
      definite long form.
 
@@ -88,6 +97,16 @@ public enum DecodingError: Swift.Error {
      X.690 8.1.3.5 c).
      */
     case length_value_illegal
+    /**
+     Error raised during decoding when reading information outside the context of a
+     transaction.
+     */
+    case no_transaction
+    /**
+     Error raised during decoding of an ASN.1 value that is required to be primitive,
+     but isn't.
+     */
+    case primitive_encoding_required
     /**
      Error raised during decoding of an ASN.1 REAL value from
      a textual representation;
@@ -115,4 +134,14 @@ public enum DecodingError: Swift.Error {
      tag class.
      */
     case unexpected_tag_class(expected: TagClass, actual: TagClass)
+}
+
+/**
+ Errors that pertain to the implementation state of the library
+ */
+public enum ImplementationState: Swift.Error {
+    /**
+     Error raised when a feature is invoked that is not implemented
+     */
+    case feature_not_implemented(String)
 }

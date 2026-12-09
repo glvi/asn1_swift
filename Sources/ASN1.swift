@@ -21,59 +21,11 @@
 
 import Foundation
 
-/// Specifies the position of an individual bit in a larger collection
-/// of bits.
-///
-/// Introduced to avoid misunderstandings between native numbering of
-/// bits (0...7), and ASN.1 numbering of bits (1...8).
-public enum BitPosition {
-
-    /**
-     Bit position counting from 0
-     */
-    case zeroBased(Int)
-
-    /**
-     Bit position counting from 1
-     */
-    case oneBased(Int)
-
-}  // enum BitPosition
-
 /// A single octet.
 ///
 /// This typealias is an alias for ``UInt8`` and represents a single
 /// byte  value in ASN.1 encodings.
 public typealias Octet = UInt8
-
-extension Octet {
-
-    /**
-     Tests whether the  bit at the specified position is set.
-
-     - Parameter position: The position of the bit to test.
-     - Returns: `true` if the specified bit is set; otherwise `false`.
-     */
-    @inlinable
-    public func isBitSet(at position: BitPosition) -> Bool {
-        switch position {
-        case .zeroBased(let pos):
-            self & (Self(1) << pos) != 0
-        case .oneBased(let pos):
-            self & (Self(1) << (pos - 1)) != 0
-        }
-    }
-
-    /**
-     Tests whether the most significant bit (MSB) is set.
-
-     - Returns: `true` if the MSB is set; otherwise `false`.
-     */
-    @inlinable
-    public var isMSBSet: Bool {
-        isBitSet(at: .oneBased(8))
-    }
-}
 
 /// An array of octets.
 ///
@@ -170,6 +122,13 @@ public enum TagKind: Sendable {
 ///   encoded in long form.
 public enum TagNumber: Sendable, Equatable, Hashable {
 
+    public static let END_OF_CONTENT        = TagNumber(uint: UInt(0))
+    public static let UNIVERSAL_BOOLEAN     = TagNumber(uint: UInt(1))
+    public static let UNIVERSAL_INTEGER     = TagNumber(uint: UInt(2))
+    public static let UNIVERSAL_BITSTRING   = TagNumber(uint: UInt(3))
+    public static let UNIVERSAL_OCTETSTRING = TagNumber(uint: UInt(4))
+    public static let UNIVERSAL_NULL        = TagNumber(uint: UInt(5))
+
     /**
      Represents a short form tag number in the range `0...30`.
      */
@@ -259,11 +218,8 @@ public struct Tag: Equatable, Hashable, Sendable, CustomStringConvertible {
         self.number = number
     }
 
-    init(predefined tagNumber: Octet) {
-        self.init(
-            cls: .UNIVERSAL,
-            pc: .PRIMITIVE,
-            number: .short(tagNumber))
+    init(universal tagNumber: TagNumber, _ pc: TagKind = .PRIMITIVE) {
+        self.init(cls: .UNIVERSAL, pc: pc, number: tagNumber)
     }
 
     /**
@@ -349,6 +305,12 @@ public enum DefiniteLengthForm: Equatable, Hashable, Sendable, CustomStringConve
 
     /**
      ASN.1 definite length in long form
+
+     The octets encode a binary integer with the most significant octet at index 0,
+     the next significant octet at index 1, and so on.
+
+     There shall be no leading zeroes in the octets. In consequence, the first octet in the
+     sequence is not zero, and the number 0 is represented by an empty sequence.
      */
     case long(Octets)
 
@@ -373,9 +335,18 @@ public enum DefiniteLengthForm: Equatable, Hashable, Sendable, CustomStringConve
             self = .short(Octet(truncatingIfNeeded: value))
         default:
             let octets = withUnsafeBytes(of: value.bigEndian) { bytes in
-                Octets(bytes)
+                Octets(bytes.drop { $0 == 0 })
             }
             self = .long(octets)
+        }
+    }
+
+    public var isZero: Bool {
+        switch self {
+        case .short(let octet):
+            octet == .zero
+        case .long(let octets):
+            octets.drop { $0 == .zero }.isEmpty
         }
     }
 
@@ -468,85 +439,82 @@ public enum LengthForm:
     }
 }  // enum LengthForm
 
-/// Represents positive integers in the range `1...`.
-public protocol PositiveInteger {
-    static var min: Self { get }
-    static var max: Self { get }
-}
-
-/**
- Represents positive integers in the form `1 + base` where `base` is
- some unsigned integer.
- */
-fileprivate protocol PositiveIntegerImpl: PositiveInteger {
-    associatedtype Base: UnsignedInteger
-    var base: Base { get }
-}
-
 extension FixedWidthInteger {
+    /**
+     Initialises a machine integer to the value of the specified positive integer.
 
-    fileprivate init(impl pint: any PositiveIntegerImpl)  {
+     If the positive integer value does not fit into this fixed-width integer type, then this
+     will cause a run-time error.
+
+     - Parameter pint: a positive integer
+     */
+    public init?(_ pint: PInt)  {
         self.init(pint.base)
         self += 1
     }
 
-    public init?(_ pint: any PositiveInteger)  {
-        guard let pint = pint as? any PositiveIntegerImpl else { return nil }
-        self.init(impl: pint)
-    }
-
 }
 
-/// Represents positive integers in the range `1...256`
-public struct PInt8: PositiveInteger, Sendable {
+/// Represents positive integers in the range `1...max` where *max* is 4294967296
+/// on 32-bit platforms, and 18446744073709551616 on 64-bit platforms.
+public struct PInt {
 
-    public typealias Base = UInt8
+    fileprivate typealias Base = UInt
 
     fileprivate var base: Base
 
-    public static let min = Self(base: 0)
+    public static let min = Self(base: .zero)
 
-    public static let max = Self(base: Base.max)
-
-}
-
-extension PInt8: ExpressibleByIntegerLiteral {
-
-    public typealias IntegerLiteralType = Int
-
-    public init(integerLiteral value: IntegerLiteralType) {
-        self.base = Base(value - 1)
-    }
-
-}
-
-/// Represents positive integers in the range `1...(1+UInt.max)`
-public struct PInt: PositiveInteger, Sendable {
-
-    public typealias Base = UInt
-
-    fileprivate var base: Base
-
-    public static let min = Self(base: 0)
-
-    public static let max = Self(base: Base.max)
+    public static let max = Self(base: .max)
 
     fileprivate init(base value: Base) {
         self.base = value
     }
 
-    public init(_ value: Base) {
-        self.init(base: value - 1)
+    public init(_ uint: UInt) {
+        self.init(base: uint - 1)
+    }
+
+    prefix public static func + (lhs: Self) -> PInt {
+        Self(base: +lhs.base)
+    }
+
+    public static func + (lhs: Self, rhs: any BinaryInteger) -> Self {
+        Self(base: lhs.base + Base(rhs))
+    }
+
+    public static func - (lhs: Self, rhs: any BinaryInteger) -> Self {
+        Self(base: lhs.base - Base(rhs))
+    }
+
+    public static func += (lhs: inout Self, rhs: any BinaryInteger) {
+        lhs.base += Base(rhs)
+    }
+
+    public static func -= (lhs: inout Self, rhs: any BinaryInteger) {
+        lhs.base -= Base(rhs)
     }
 
 }
 
+extension PInt: Comparable {
+    public static func < (lhs: PInt, rhs: PInt) -> Bool {
+        lhs.base < rhs.base
+    }
+}
+
+extension PInt: Equatable {
+}
+
 extension PInt: ExpressibleByIntegerLiteral {
 
-    public typealias IntegerLiteralType = Int
-
-    public init(integerLiteral value: IntegerLiteralType) {
-        self.base = Base(value - 1)
+    public init(integerLiteral value: UInt) {
+        self.init(value)
     }
+}
 
+extension PInt: Hashable {
+}
+
+extension PInt: Sendable {
 }

@@ -148,6 +148,10 @@ public struct VarInt: Sendable, ExpressibleByIntegerLiteral, Equatable, Hashable
         self._tail = Octets(tail)
     }
 
+    internal init(pair: (Octet, any Collection<Octet>)) {
+        self.init(head: pair.0, tail: pair.1)
+    }
+
     /**
      Initialises an ASN.1 variable-length signed integer from an
      integer literal.

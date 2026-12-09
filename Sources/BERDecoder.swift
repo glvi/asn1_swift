@@ -21,6 +21,45 @@
 
 import Foundation
 
+extension Octet {
+
+    /**
+     Returns the ASN.1 [tag class](``ASN1/TagClass``) encoded in this octet.
+
+     - Returns: a tag class value
+     */
+    var tagClass: TagClass {
+        // Bit numbering in acc. w. X.690 6.2
+        if isBitSet(at: .oneBased(8)) {
+            if isBitSet(at: .oneBased(7)) {
+                .PRIVATE
+            } else {
+                .CONTEXT_SPECIFIC
+            }
+        } else {
+            if isBitSet(at: .oneBased(7)) {
+                .APPLICATION
+            } else {
+                .UNIVERSAL
+            }
+        }
+    }
+
+    /**
+     Returns the ASN.1 [tag kind](``ASN1/TagKind``) encoded in this octet.
+
+     - Returns: whether the encoded ASN.1 value is primitive or constructed
+     */
+    var tagKind: TagKind {
+        if isBitSet(at: .oneBased(6)) {
+            return .CONSTRUCTED
+        } else {
+            return .PRIMITIVE
+        }
+    }
+
+}
+
 /// ASN.1 Basic Encoding Rules (BER)
 ///
 /// - SeeAlso: [ITU-T X.690](https://www.itu.int/rec/T-REC-X.690)
@@ -41,10 +80,6 @@ public enum BER {
      */
     public class Decoder: DecoderBase {
 
-        // Tag number 0 is reserved by ITU-T X.680
-        public static let TAG_BOOLEAN = Tag(predefined: 1)
-        public static let TAG_INTEGER = Tag(predefined: 2)
-
         /**
          Returns the ASN.1 [tag class](``ASN1/TagClass``) at the
          current read position.
@@ -55,24 +90,10 @@ public enum BER {
 
          - Returns: the tag class of the encoded ASN.1 value
          - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-           when the byte buffer is empty
+           when the byte buffer has been exhausted
          */
-        fileprivate func peekTagClass() throws -> TagClass {
-            let octet = try peekOctet()
-            // Bit numbering in acc. w. X.690 6.2
-            if octet.isBitSet(at: .oneBased(8)) {
-                if octet.isBitSet(at: .oneBased(7)) {
-                    return .PRIVATE
-                } else {
-                    return .CONTEXT_SPECIFIC
-                }
-            } else {
-                if octet.isBitSet(at: .oneBased(7)) {
-                    return .APPLICATION
-                } else {
-                    return .UNIVERSAL
-                }
-            }
+        func peekTagClass() throws -> TagClass {
+            try peekOctet().tagClass
         }
 
         /**
@@ -88,15 +109,10 @@ public enum BER {
          - Returns: whether the encoded ASN.1 value is primitive
            or constructed
          - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-           when the byte buffer is empty
+           when the byte buffer has been exhausted
          */
-        fileprivate func peekTagKind() throws -> TagKind {
-            let initialOctet = try peekOctet()
-            if initialOctet.isBitSet(at: .oneBased(6)) {
-                return .CONSTRUCTED
-            } else {
-                return .PRIMITIVE
-            }
+        func peekTagKind() throws -> TagKind {
+            try peekOctet().tagKind
         }
 
         /**
@@ -108,24 +124,24 @@ public enum BER {
          number, and returns that number.
 
          - Returns: a tag number
+         - Throws: ``ASN1/DecodingError/no_transaction``
+           when this function is invoked outside a transaction
          - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-           when the byte buffer is empty
+           when the byte buffer has been exhausted
          */
-        public func readTagNumber() throws -> TagNumber {
-            return try self.withTransaction {
-                let firstOctet = try readOctet()
-                let shortTagNumber: UInt8 = firstOctet & 0b0001_1111
-                if shortTagNumber < 0b0001_1111 {
-                    return .short(shortTagNumber)
-                } else {
-                    var longTagNumber: Octets = []
-                    var nextOctet: Octet
-                    repeat {
-                        nextOctet = try readOctet()
-                        longTagNumber.append(nextOctet & 0b0111_1111)
-                    } while nextOctet.isMSBSet
-                    return .long(longTagNumber)
-                }
+        func readTagNumber() throws -> TagNumber {
+            let head = try readOctet()
+            let shortTagNumber: UInt8 = head & 0b0001_1111
+            if shortTagNumber < 0b0001_1111 {
+                return .short(shortTagNumber)
+            } else {
+                var longTagNumber: Octets = []
+                var nextOctet: Octet
+                repeat {
+                    nextOctet = try readOctet()
+                    longTagNumber.append(nextOctet & 0b0111_1111)
+                } while nextOctet.isMSBSet
+                return .long(longTagNumber)
             }
         }
 
@@ -139,9 +155,9 @@ public enum BER {
 
          - Returns: a tag
          - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-           when the byte buffer is empty
+           when the byte buffer has been exhausted
          */
-        public func readTag() throws -> Tag {
+        func readTag() throws -> Tag {
             let cls = try self.peekTagClass()
             let pc = try self.peekTagKind()
             let num = try self.readTagNumber()
@@ -159,28 +175,28 @@ public enum BER {
          - Returns: a length form
          - Throws: ``ASN1/DecodingError/length_value_illegal``
            when the length value is illegal, see X.690 8.1.3.5 c)
+         - Throws: ``ASN1/DecodingError/no_transaction``
+           when this function is invoked outside a transaction
          - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
-           when the byte buffer is empty
+           when the byte buffer has been exhausted
          */
-        public func readLengthForm() throws -> LengthForm {
-            try self.withTransaction { () throws in
-                let firstOctet = try readOctet()
-                switch firstOctet {
-                case 0...0b0111_1111:
-                    return .definite(.short(firstOctet))
-                case 0b1000_0000:
-                    return .indefinite
-                case 0b1111_1111:
-                    // in acc. with X.690 8.1.3.5 c)
-                    throw DecodingError.length_value_illegal
-                default:
-                    var longForm: Octets = []
-                    let numLenOcts = firstOctet & 0b0111_1111
-                    for _ in 1...numLenOcts {
-                        longForm.append(try readOctet())
-                    }
-                    return .definite(.long(longForm))
+        func readLengthForm() throws -> LengthForm {
+            let firstOctet = try readOctet()
+            switch firstOctet {
+            case 0...0b0111_1111:
+                return .definite(.short(firstOctet))
+            case 0b1000_0000:
+                return .indefinite
+            case 0b1111_1111:
+                // in acc. with X.690 8.1.3.5 c)
+                throw DecodingError.length_value_illegal
+            default:
+                var longForm: Octets = []
+                let numLenOcts = firstOctet & 0b0111_1111
+                for _ in 1...numLenOcts {
+                    longForm.append(try readOctet())
                 }
+                return .definite(.long(longForm))
             }
         }
 
@@ -190,8 +206,7 @@ public enum BER {
          Expects an ASN.1 tag of `UNIVERSAL 1` with primitive
          encoding.
 
-         Expects the length in definite short form with a value
-         of `1`.
+         Expects the length in definite form with a value of `1`.
 
          USE with ASN.1 EXPLICIT TAGS.
 
@@ -199,21 +214,30 @@ public enum BER {
          to read the boolean is restored.
 
          - Returns: `true` or `false`
+         - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
+           when the byte buffer has been exhausted
          - Throws: ``ASN1/DecodingError/unexpected_tag(expected:actual:)``
            when an unexpected tag is encountered.
          - Throws: ``ASN1/DecodingError/length_value_illegal``
-           when an unexpected length is encountered.
+           when an unexpected length value is encountered.
+         - Throws: ``ASN1/ConversionError/indefinite_length``
+           when an indefinite length form is encountered.
          */
         public func expectBoolean() throws -> Bool {
-            return try self.withTransaction {
+            try self.withTransaction {
+                let exp = Tag(universal: .UNIVERSAL_BOOLEAN)
                 let tag = try self.readTag()
-                guard tag == Self.TAG_BOOLEAN else {
+                guard tag == exp else {
                     throw DecodingError.unexpected_tag(
-                        expected: Self.TAG_BOOLEAN,
+                        expected: exp,
                         actual: tag)
                 }
-                let len = try self.readLengthForm()
-                guard case .definite(.short(let len)) = len, len == 1 else {
+                let lengthForm = try self.readLengthForm()
+                guard case .definite(let definiteLengthForm) = lengthForm else {
+                    throw ConversionError.indefinite_length
+                }
+                let len = try definiteLengthForm.convert(to: UInt.self)
+                guard len == 1 else {
                     throw DecodingError.length_value_illegal
                 }
                 let val = try self.readOctet()
@@ -238,6 +262,8 @@ public enum BER {
          to read the integer is restored.
 
          - Returns:  an ASN.1 variable-length signed integer
+         - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
+           when the byte buffer has been exhausted
          - Throws: ``ASN1/DecodingError/unexpected_tag(expected:actual:)``
            when an unexpected tag is encountered.
          - Throws: ``ASN1/DecodingError/length_value_illegal``
@@ -246,11 +272,12 @@ public enum BER {
            if the length is indefinite.
          */
         public func expectInteger() throws -> VarInt {
-            return try self.withTransaction {
+            try self.withTransaction {
+                let exp = Tag(universal: .UNIVERSAL_INTEGER)
                 let tag = try self.readTag()
-                guard tag == Self.TAG_INTEGER else {
+                guard tag == exp else {
                     throw DecodingError.unexpected_tag(
-                        expected: Self.TAG_INTEGER,
+                        expected: exp,
                         actual: tag)
                 }
                 let lengthForm = try self.readLengthForm()
@@ -261,8 +288,97 @@ public enum BER {
                 guard 0 < len else {
                     throw DecodingError.length_value_illegal
                 }
-                let octets = try self.readOctets(count: len)
-                return VarInt(head: octets.first!, tail: octets.dropFirst())
+                return try self.readVarInt(count: PInt(len))
+            }
+        }
+
+        /**
+         Expects and reads an ASN.1 bit string.
+
+         Expects an ASN.1 tag of `UNIVERSAL 3` with primitive
+         encoding.
+
+         USE with ASN.1 EXPLICIT TAGS.
+
+         In case of an exception, the read position before trying
+         to read the bit string is restored.
+
+         - Returns:  an ASN.1 bit string
+         - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
+           when the byte buffer has been exhausted
+         - Throws: ``ASN1/DecodingError/unexpected_tag(expected:actual:)``
+           when an unexpected tag is encountered.
+         - Throws: ``ASN1/DecodingError/length_value_illegal``
+           when an unexpected length is encountered.
+         - Throws: ``ASN1/ImplementationState/feature_not_implemented``
+           if the bit string is not primitive.
+         - Throws: ``ASN1/ConversionError/indefinite_length``
+           if the bit string is primitive, and the length is indefinite.
+         */
+        public func expectBitString() throws -> BitString {
+            try self.withTransaction {
+                let exp = Tag(universal: .UNIVERSAL_BITSTRING)
+                let tag = try self.readTag()
+                guard
+                    case .UNIVERSAL = tag.cls,
+                    tag.number == TagNumber.UNIVERSAL_BITSTRING
+                else {
+                    throw DecodingError.unexpected_tag(expected: exp, actual: tag)
+                }
+                guard case .PRIMITIVE = tag.pc else {
+                    throw ImplementationState
+                        .feature_not_implemented("Constructed bit string")
+                }
+                let lengthForm = try self.readLengthForm()
+                guard case .definite(let definiteLengthForm) = lengthForm else {
+                    throw ConversionError.indefinite_length
+                }
+                let len = try definiteLengthForm.convert(to: UInt.self)
+                return try self.readBitString(count: PInt(len))
+            }
+        }
+
+        public func expectOctetString() throws -> Octets {
+            throw ImplementationState
+                .feature_not_implemented(#function)
+        }
+
+        /**
+         Expects and reads an ASN.1 Null.
+
+         Expects an ASN.1 tag of `UNIVERSAL 5` with primitive
+         encoding.
+
+         USE with ASN.1 EXPLICIT TAGS.
+
+         In case of an exception, the read position before trying
+         to read the null is restored.
+
+         - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
+           when the byte buffer has been exhausted
+         - Throws: ``ASN1/DecodingError/unexpected_tag(expected:actual:)``
+           when an unexpected tag is encountered.
+         - Throws: ``ASN1/DecodingError/length_value_illegal``
+           when an unexpected length is encountered.
+         - Throws: ``ASN1/ConversionError/indefinite_length``
+           if the length form is indefinite.
+         */
+        public func expectNull() throws {
+            try self.withTransaction {
+                let exp = Tag(universal: .UNIVERSAL_NULL)
+                let tag = try self.readTag()
+                guard tag == exp else {
+                    throw DecodingError
+                        .unexpected_tag(expected: exp, actual: tag)
+                }
+                let lengthForm = try self.readLengthForm()
+                guard case .definite(let definiteLengthForm) = lengthForm else {
+                    throw ConversionError.indefinite_length
+                }
+                let len = try definiteLengthForm.convert(to: UInt.self)
+                guard len == 0 else {
+                    throw DecodingError.length_value_illegal
+                }
             }
         }
 
@@ -270,15 +386,17 @@ public enum BER {
          Returns a bit string from the byte buffer.
 
          - Parameter count: number of octets (> 0) to decode
-         - Returns: a pair of an octet string, and the number of
-           unused bits in the last octet.
+         - Returns: a bit string.
+         - Throws: ``ASN1/DecodingError/no_transaction``
+           when this function is invoked outside a transaction
          - Throws: ``ASN1/DecodingError/unexpected_end_of_data``
            when the byte buffer is empty
          */
         public func readBitString(
-            count n: any PositiveInteger
-        ) throws -> (UInt8, Data) {
-            try self.readNonEmptyOctets(count: n)
+            count n: PInt
+        ) throws -> BitString {
+            let (unused, octets) = try self.readNonEmptyOctets(count: n)
+            return BitString(octets, unused: Int(unused))
         }
 
         /**
@@ -299,9 +417,9 @@ public enum BER {
            of a floating-point value
          */
         public func readReal(
-            count n: any PositiveInteger
+            count n: PInt
         ) throws -> Double {
-            return try self.withTransaction { () throws in
+            try self.withTransaction {
                 let (head, tail) = try self.readNonEmptyOctets(count: n)
                 // can only do decimal encoding in ISO 6093 NR3 form
                 guard head == 3 else {

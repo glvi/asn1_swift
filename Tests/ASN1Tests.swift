@@ -1,9 +1,23 @@
-//
-//  ASN1Tests.swift
-//  UTISx
-//
-//  Created by Kai Lothar John on 19.11.26.
-//
+// -*- mode: swift; coding: utf-8; -*- vi:ai:et:sw=4:syntax=swift
+
+/* ASN.1 in Swift
+
+ Copyright (C) 2026  Kai Lothar John <l.john@glvi.de>
+
+ This program is free software: you can redistribute it and/or
+ modify it under the terms of the GNU General Public License as
+ published by the Free Software Foundation, either version 3 of the
+ License, or (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see
+ <https://www.gnu.org/licenses/>.
+ */
 
 import Testing
 import Foundation
@@ -37,7 +51,9 @@ struct ASN1Tests {
             let octet = (bits876 << 5) | num
             let data = Data([octet])
             let decoder = ASN1.BER.Decoder(data: data)
-            let tag = try decoder.readTag()
+            let tag = try decoder.withTransaction {
+                try decoder.readTag()
+            }
             #expect(decoder.cursor == data.endIndex)
             let TAG_CLASS_MASK: ASN1.Octet = 0b11000000
             if octet & TAG_CLASS_MASK == 0b00000000 { #expect(tag.cls == .UNIVERSAL) }
@@ -59,7 +75,9 @@ struct ASN1Tests {
             let octet = (bits876 << 5) | 31
             let data = Data([octet, 0x80|d2, 0x80|d1, d0])
             let decoder = ASN1.BER.Decoder(data: data)
-            let tag = try decoder.readTag()
+            let tag = try decoder.withTransaction {
+                try decoder.readTag()
+            }
             #expect(decoder.cursor == data.endIndex)
             let TAG_CLASS_MASK: ASN1.Octet = 0b11000000
             if octet & TAG_CLASS_MASK == 0b00000000 { #expect(tag.cls == .UNIVERSAL) }
@@ -80,7 +98,9 @@ struct ASN1Tests {
         func definiteFormShort(_ num: ASN1.Octet) throws {
             let data = Data([num])
             let decoder = ASN1.BER.Decoder(data: data)
-            let len = try decoder.readLengthForm()
+            let len = try decoder.withTransaction {
+                try decoder.readLengthForm()
+            }
             #expect(decoder.cursor == data.endIndex)
             #expect(len == .definite(.short(num)))
         }
@@ -92,7 +112,9 @@ struct ASN1Tests {
             let d0 = ASN1.Octet.random(in: 0...0x7F)
             let data = Data([0x83, d2, d1, d0])
             let decoder = ASN1.BER.Decoder(data: data)
-            let len = try decoder.readLengthForm()
+            let len = try decoder.withTransaction {
+                try decoder.readLengthForm()
+            }
             #expect(decoder.cursor == data.endIndex)
             #expect(len == .definite(.long([d2,d1,d0])))
         }
@@ -111,7 +133,9 @@ struct ASN1Tests {
             let d0 = ASN1.Octet.random(in: 0...0x7F)
             let data = Data([0x8A, d9, d8, d7, d6, d5, d4, d3, d2, d1, d0])
             let decoder = ASN1.BER.Decoder(data: data)
-            let len = try decoder.readLengthForm()
+            let len = try decoder.withTransaction {
+                try decoder.readLengthForm()
+            }
             #expect(decoder.cursor == data.endIndex)
             #expect(len == .definite(.long([d9, d8, d7, d6, d5, d4, d3, d2, d1, d0])))
         }
@@ -120,19 +144,99 @@ struct ASN1Tests {
         func indefiniteForm() throws {
             let data = Data([0x80])
             let decoder = ASN1.BER.Decoder(data: data)
-            let len = try decoder.readLengthForm()
+            let len = try decoder.withTransaction {
+                try decoder.readLengthForm()
+            }
             #expect(decoder.cursor == data.endIndex)
             #expect(len == .indefinite)
         }
+    }
+
+    static let ENC_BOOL_SHORT_FALSE = Data([0x01, 0x01, 0x00])
+    static let ENC_BOOL_LONG_FALSE = Data([0x01, 0x81, 0x01, 0x00])
+    static let ENC_BOOL_SHORT = { @Sendable (content:Octet) in Data([0x01, 0x01, content]) }
+    static let ENC_BOOL_LONG = { @Sendable (content:Octet) in Data([0x01, 0x81, 0x01, content]) }
+    static let ENC_BOOL_SHORT_TRUE_DER = ENC_BOOL_SHORT(0xff)
+    static let ENC_NULL_SHORT = Data([0x05, 0x00])
+    static let ENC_NULL_LONG  = Data([0x05, 0x81, 0x00])
+
+    @Suite("ASN.1 general decoding behaviour")
+    struct General {
+
+        @Test(.tags(.errorCondition))
+        func unexpectedEndOfData() throws {
+            let enc = Data()
+            let decoder = ASN1.BER.Decoder(data: enc)
+            let error = try #require(throws: ASN1.DecodingError.self) {
+                try decoder.withTransaction {
+                    try decoder.readTag()
+                }
+            }
+            if case .unexpected_end_of_data = error {} else {
+                let exp = ASN1.DecodingError.unexpected_end_of_data
+                Issue.record(
+                    "Expected \(exp); found \(error)",
+                    severity: .error)
+            }
+        }
+    }
+
+    @Suite("ASN.1 null values")
+    struct Nulls {
+
+        @Test(.tags(.happyPath))
+        func berNullShort() throws {
+            let trailingData = Data(repeating: 0xff, count: 3)
+            let encNull = ENC_NULL_SHORT
+            let decoder = ASN1.BER.Decoder(data: encNull + trailingData)
+            try decoder.expectNull()
+            #expect(decoder.isDataAvailable)
+            #expect(decoder.countRemaining == 3)
+        }
+
+        @Test(.tags(.happyPath))
+        func berNullLong() throws {
+            let trailingData = Data(repeating: 0xff, count: 3)
+            let encNull = ENC_NULL_LONG
+            let decoder = ASN1.BER.Decoder(data: encNull + trailingData)
+            try decoder.expectNull()
+            #expect(decoder.isDataAvailable)
+            #expect(decoder.countRemaining == 3)
+        }
+
+        @Test(.tags(.errorCondition))
+        func berNullIndef() throws {
+            let trailingData = Data(repeating: 0xff, count: 3)
+            let encNull = Data([0x05, 0x80])
+            let decoder = ASN1.BER.Decoder(data: encNull + trailingData)
+            #expect(throws: ConversionError.self) {
+                try decoder.expectNull()
+            }
+            #expect(decoder.isDataAvailable)
+            #expect(decoder.countRemaining == 5)
+        }
+
+        @Test(.tags(.errorCondition))
+        func berNotANull() throws {
+            let trailingData = Data(repeating: 0xff, count: 3)
+            let encNull = ENC_BOOL_LONG_FALSE
+            let decoder = ASN1.BER.Decoder(data: encNull + trailingData)
+            #expect(throws: DecodingError.self) {
+                try decoder.expectNull()
+            }
+            #expect(decoder.isDataAvailable)
+            #expect(decoder.countRemaining == 7)
+        }
+
     }
 
     @Suite("ASN.1 booleans")
     struct Booleans {
 
         @Test(.tags(.happyPath))
-        func berBoolFalse() throws {
+        func berBoolShortFalse() throws {
             let trailingData = Data(repeating: 0xff, count: 3)
-            let encBool = Data([0x01, 0x01, 0x00])
+            let encBool = ENC_BOOL_SHORT_FALSE
             let decoder = ASN1.BER.Decoder(data: encBool + trailingData)
             let value = try decoder.expectBoolean()
             #expect(value == false)
@@ -141,9 +245,20 @@ struct ASN1Tests {
         }
 
         @Test(.tags(.happyPath))
-        func derBoolFalse() throws {
+        func berBoolLongFalse() throws {
             let trailingData = Data(repeating: 0xff, count: 3)
-            let encBool = Data([0x01, 0x01, 0x00])
+            let encBool = ENC_BOOL_LONG_FALSE
+            let decoder = ASN1.BER.Decoder(data: encBool + trailingData)
+            let value = try decoder.expectBoolean()
+            #expect(value == false)
+            #expect(decoder.isDataAvailable)
+            #expect(decoder.countRemaining == 3)
+        }
+
+        @Test(.tags(.happyPath))
+        func derBoolShortFalse() throws {
+            let trailingData = Data(repeating: 0xff, count: 3)
+            let encBool = ENC_BOOL_SHORT_FALSE
             let decoder = ASN1.DER.Decoder(data: encBool + trailingData)
             let value = try decoder.expectBoolean()
             #expect(value == false)
@@ -152,9 +267,33 @@ struct ASN1Tests {
         }
 
         @Test(.tags(.happyPath))
-        func berBoolTrue() throws {
+        func derBoolLongFalse() throws {
             let trailingData = Data(repeating: 0xff, count: 3)
-            let encBool = Data([0x01, 0x01, ASN1.Octet.random(in: 0x01...0xff)])
+            let encBool = ENC_BOOL_LONG_FALSE
+            let decoder = ASN1.DER.Decoder(data: encBool + trailingData)
+            let value = try decoder.expectBoolean()
+            #expect(value == false)
+            #expect(decoder.isDataAvailable)
+            #expect(decoder.countRemaining == 3)
+        }
+
+        @Test(.tags(.happyPath))
+        func berBoolShortTrue() throws {
+            let trailingData = Data(repeating: 0xff, count: 3)
+            let bTruth = Octet.random(in: 0x01...0xff)
+            let encBool = ENC_BOOL_SHORT(bTruth)
+            let decoder = ASN1.BER.Decoder(data: encBool + trailingData)
+            let value = try decoder.expectBoolean()
+            #expect(value == true)
+            #expect(decoder.isDataAvailable)
+            #expect(decoder.countRemaining == 3)
+        }
+
+        @Test(.tags(.happyPath))
+        func berBoolLongTrue() throws {
+            let trailingData = Data(repeating: 0xff, count: 3)
+            let bTruth = Octet.random(in: 0x01...0xff)
+            let encBool = ENC_BOOL_LONG(bTruth)
             let decoder = ASN1.BER.Decoder(data: encBool + trailingData)
             let value = try decoder.expectBoolean()
             #expect(value == true)
@@ -165,7 +304,7 @@ struct ASN1Tests {
         @Test(.tags(.happyPath))
         func derBoolTrue() throws {
             let trailingData = Data(repeating: 0xff, count: 3)
-            let encBool = Data([0x01, 0x01, 0xff])
+            let encBool = ENC_BOOL_SHORT_TRUE_DER
             let decoder = ASN1.DER.Decoder(data: encBool + trailingData)
             let value = try decoder.expectBoolean()
             #expect(value == true)
@@ -174,65 +313,33 @@ struct ASN1Tests {
         }
 
         @Test(.tags(.errorCondition))
-        func berDataEmpty() throws {
-            let enc = Data()
-            let decoder = ASN1.BER.Decoder(data: enc)
-            let error = #expect(throws: ASN1.DecodingError.self) {
-                try decoder.readTag()
-            }
-            let errorIsUnexpectedEndOfData = {
-                if
-                    let error,
-                    case ASN1.DecodingError.unexpected_end_of_data = error
-                {
-                    true
-                } else {
-                    false
-                }
-            }
-            #expect(errorIsUnexpectedEndOfData())
-        }
-
-        @Test(.tags(.errorCondition))
-        func berWrongTag() throws {
-            let encBool = Data([0x01, 0x01, 0x01]) // ASN.1 Bool true
+        func berNotABool() throws {
+            let encBool = ENC_NULL_SHORT
             let decoder = ASN1.BER.Decoder(data: encBool)
-            let error = #expect(throws: ASN1.DecodingError.self) {
+            let error = try #require(throws: ASN1.DecodingError.self) {
                 try decoder.expectInteger().convert(to: Int.self)
             }
-            let errorIsUnexpectedTag = {
-                if
-                    let error,
-                    case ASN1.DecodingError.unexpected_tag = error
-                {
-                    true
-                } else {
-                    false
-                }
+            if case .unexpected_tag(expected: _, actual: _) = error {} else {
+                Issue.record(
+                    "Expected .unexpected_tag; found \(error)",
+                    severity: .error)
             }
-            #expect(errorIsUnexpectedTag())
         }
 
         @Test(.tags(.errorCondition))
-        func derBoolTrueFailure() throws {
+        func derNotLegalTrue() throws {
             let trailingData = Data(repeating: 0xff, count: 3)
             let bTrue = ASN1.Octet.random(in: 0x01...0xfe)
             let encBool = Data([0x01, 0x01, bTrue])
             let decoder = ASN1.DER.Decoder(data: encBool + trailingData)
-            let error = #expect(throws: ASN1.DecodingError.self) {
+            let error = try #require(throws: ASN1.DecodingError.self) {
                 try decoder.expectBoolean()
             }
-            let errorIsBooleanValueIllegal = { () -> Bool in
-                if
-                    let error,
-                    case ASN1.DecodingError.boolean_value_illegal = error
-                {
-                    true
-                } else {
-                    false
-                }
+            if case .boolean_value_illegal(_) = error {} else {
+                Issue.record(
+                    "Expected .boolean_value_illegal; found \(error)",
+                    severity: .error)
             }
-            #expect(errorIsBooleanValueIllegal())
             #expect(decoder.isDataAvailable)
             #expect(decoder.countRemaining == 6)
         }
