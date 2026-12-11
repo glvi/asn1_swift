@@ -31,10 +31,10 @@ struct ASN1Tests {
     @Suite("ASN.1 tags")
     struct Tags {
 
-        @Test(.tags(.happyPath), arguments: 0...7)
-        func shortTags(_ bits876: ASN1.Octet) throws {
-            let num = ASN1.Octet.random(in: 0...31)
-            let octet = (bits876 << 5) | num
+        @Test(.tags(.happyPath), arguments: 0...30)
+        func shortTags(_ tagNumber: ASN1.Octet) throws {
+            let bits876 = ASN1.Octet.random(in: 0...7)
+            let octet = (bits876 << 5) | tagNumber
             let data = Data([octet])
             let decoder = ASN1.BER.Decoder(data: data)
             let tag = try decoder.readTag()
@@ -47,7 +47,7 @@ struct ASN1Tests {
             let TAG_PC_MASK: ASN1.Octet = 0b00100000
             if octet & TAG_PC_MASK == 0b00000000 { #expect(tag.isPrimitive) }
             if octet & TAG_PC_MASK == 0b00100000 { #expect(tag.isConstructed) }
-            #expect(try tag.number.to(ASN1.Octet.self) == num)
+            #expect(try tag.number.to(ASN1.Octet.self) == tagNumber)
         }
 
         @Test(.tags(.happyPath), arguments: 0...7)
